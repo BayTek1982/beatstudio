@@ -408,14 +408,14 @@ const REAL={
  fbass:{n:'E-Bass (Finger)',k:[26,29,32,35,38,41,44,47,50,53,56,59,62],L:2,rr:1,rel:.09,g:1.4,fb:'saw'},
  ubass:{n:'Kontrabass (gezupft)',k:[24,27,30,33,36,39,42,45,48,51,54,57],L:2,rr:1,rel:.14,g:1.5,fb:'sub'},
  cguitar:{n:'E-Gitarre (Fender, clean)',k:[40,45,48,52,55,59,64,67,71,74,77,80,85],L:2,rr:1,rel:.22,g:1.7,fb:'pluck',strum:.014},
- nguitar:{n:'Nylon-Gitarre',lo:2,hi:6,rel:.45,g:4,fb:'pluck',strum:.016},
+ nguitar:{n:'Nylon-Gitarre',rel:.45,g:4,fb:'pluck',strum:.016},
  strings:{n:'Streicher-Ensemble',k:[43,47,51,55,59,63,67,71,75,79,83,87],L:1,rel:.5,g:0.95,a:.09,fb:'pad'},
  brass:{n:'Bläser-Satz',k:[48,52,56,60,64,68,72,76,80,84],L:1,rel:.14,g:1.4,a:.012,fb:'stab'},
  tsax:{n:'Tenor-Saxofon',k:[44,48,52,56,60,64,68,72,76,80],L:2,long:1,rel:.13,g:1,a:.018,fb:'square'},
  trumpet:{n:'Trompete',k:[53,57,60,63,67,70,74,77,81,84],L:1,rel:.13,g:1,a:.012,fb:'square'},
  vibes:{n:'Vibraphon',k:[57,60,64,67,71,74,77,81,84,88],L:2,rel:1,g:0.55,fb:'bell'},
- choir:{n:'Chor',lo:2,hi:6,rel:.5,g:4,a:.08,fb:'pad'},
- organ:{n:'Orgel',lo:2,hi:6,rel:.08,g:9,fb:'organ'}
+ choir:{n:'Chor',rel:.5,g:4,a:.08,fb:'pad'},
+ organ:{n:'Orgel',rel:.08,g:9,fb:'organ'}
 };
 const SYN=[['saw','Synth Säge'],['square','Synth Rechteck'],['sub','Synth Sub-Bass'],['pluck','Synth Zupf'],['tri','Synth Dreieck'],['bell','Synth Glocke'],['pad','Synth Pad'],['piano','Synth E-Piano'],['organ','Synth Orgel'],['stab','Synth Stab']];
 const INAME=Object.fromEntries([...SYN,...Object.entries(REAL).map(([k,v])=>['r:'+k,v.n])]);
@@ -534,16 +534,13 @@ function ensure(){
 function applyMaster(){if(!ctx)return;const m=S.master;mGain.gain.value=m.vol;mLow.gain.value=m.low;mHigh.gain.value=m.high;
  if(m.comp){comp.threshold.value=-20;comp.ratio.value=4;comp.knee.value=10;comp.attack.value=.01;comp.release.value=.2}else{comp.threshold.value=0;comp.ratio.value=1}}
 
-/* Echte Klänge laden */
-const NF=['C','Eb','Gb','A'],NOFF={C:0,Eb:3,Gb:6,A:9},DRUMS={kick:[3,3],snare:[3,3,3],hat:[4,4,4],ohat:[2,2],toml:[2,2],tomh:[2,2],crash:[2],ride:[3,3],clap:[4],conga:[3,3],tamb:[4],shaker:[4]};
+/* Echte Klänge laden: je Instrument eine Datei (Länge des Verzeichnisses, Verzeichnis [Ton, Stufe, Bytes], MP3-Daten) */
 const bufs={},loadP={},failed=new Set();let loadTotal=0,loadDone=0,warned=0;
-function files(id){const r=[];if(id==='drums'){for(const n in DRUMS)DRUMS[n].forEach((c,l)=>{for(let v=0;v<c;v++)r.push([n,l,`samples/drums/${n}_${l}_${v}.mp3`])});return r}const R=REAL[id];
- if(R.k){for(const k of R.k)for(let l=0;l<R.L;l++)r.push([k,l,`samples/${id}/${k}_${l}.mp3`]);return r}
- for(let o=R.lo;o<=R.hi;o++)for(const n of NF){if(o===R.hi&&n!=='C')continue;r.push([12*(o+1)+NOFF[n],0,`samples/${id}/${n}${o}.mp3`])}return r}
 function showLoad(){const e=$('#loadst');e.textContent=loadDone<loadTotal?`Lade echte Instrumente … ${Math.round(loadDone/loadTotal*100)} %`:''}
 function want(id){if(!ctx||bufs[id]||failed.has(id))return Promise.resolve();if(loadP[id])return loadP[id];
- const fl=files(id);loadTotal+=fl.length;showLoad();
- loadP[id]=Promise.all(fl.map(([k,l,u])=>fetch(u).then(r=>{if(!r.ok)throw new Error(u);return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b)).then(b=>{loadDone++;showLoad();return[k,l,b]})))
+ loadTotal+=10;showLoad();
+ loadP[id]=fetch(`samples/${id}.bin`).then(r=>{if(!r.ok)throw new Error(id);return r.arrayBuffer()}).then(b=>{loadDone+=6;showLoad();const n=new DataView(b).getUint32(0,true),ix=JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n)));let o=4+n;
+   return Promise.all(ix.map(([k,l,z])=>{const c=b.slice(o,o+z);o+=z;return ctx.decodeAudioData(c).then(x=>[k,l,x])}))}).then(r=>{loadDone+=4;showLoad();return r})
   .then(arr=>{const map={};arr.forEach(([k,l,b])=>{map[k]=map[k]||[];if(id==='drums')(map[k][l]=map[k][l]||[]).push(b);else map[k][l]=b});bufs[id]=id==='drums'?map:{map,keys:Object.keys(map).map(Number).sort((a,b)=>a-b)}})
   .catch(()=>{failed.add(id);loadDone=loadTotal;showLoad();if(!warned){warned=1;toast('Echte Klänge konnten nicht geladen werden. Es spielt ersatzweise der Synthesizer.')}})
   .finally(()=>{delete loadP[id]});
